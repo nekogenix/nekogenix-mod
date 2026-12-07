@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="https://www.curseforge.com/minecraft/mc-mods/nekogenix"><img src="https://cdn.jsdelivr.net/gh/intergrav/devins-badges@0a3449fd26bf1375d2c5c26f096c8f30aa358766/assets/compact/available/curseforge_vector.svg" height="40" alt="Available on CurseForge" /></a>
+  <a href="https://neoforged.net/"><img src="https://cdn.jsdelivr.net/gh/intergrav/devins-badges@0a3449fd26bf1375d2c5c26f096c8f30aa358766/assets/compact/supported/neoforge_vector.svg" height="40" alt="Available for NeoForge" /></a>
 </p>
 
 <p align="center">
