@@ -5,12 +5,8 @@
 </p>
 
 <p align="center">
-  <a href="https://nekogenix.github.io/wiki/">
-    <img src=".github/readme/buttons/wiki.svg" alt="Wiki" />
-  </a>
-  <a href="https://nekogenix.github.io/">
-    <img src=".github/readme/buttons/website.svg" alt="Website" />
-  </a>
+  <a href="https://nekogenix.github.io/wiki/"><img src=".github/readme/buttons/wiki.svg" alt="Wiki" /></a>
+  <a href="https://nekogenix.github.io/"><img src=".github/readme/buttons/website.svg" alt="Website" /></a>
 </p>
 
 <p align="center">
