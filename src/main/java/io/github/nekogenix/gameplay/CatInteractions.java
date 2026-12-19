@@ -32,10 +32,9 @@ public final class CatInteractions {
         Player player = event.getEntity();
         if (cat.isOwnedBy(player)) {
             if (cat.getPersistentData().getLong(FLEE_UNTIL) > cat.level().getGameTime()) return;
-            event.getItemStack().consume(1, player);
-            var sample = Content.SALIVA_SWAB.toStack();
-            if (!player.addItem(sample)) player.drop(sample, false);
-            cat.level().playSound(null, cat.blockPosition(), SoundEvents.CAT_PURREOW, SoundSource.NEUTRAL, 1.0F, 1.1F);
+            if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer) {
+                SalivaCollection.start(serverPlayer, cat, event.getHand());
+            }
         } else if (cat.getPersistentData().getLong(FLEE_UNTIL) <= cat.level().getGameTime()) {
             cat.getPersistentData().putLong(FLEE_UNTIL, cat.level().getGameTime() + 120);
             cat.getPersistentData().putUUID(FLEE_FROM, player.getUUID());

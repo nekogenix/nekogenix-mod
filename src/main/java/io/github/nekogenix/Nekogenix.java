@@ -40,6 +40,7 @@ public final class Nekogenix {
 
     private static void network(RegisterPayloadHandlersEvent event) {
         io.github.nekogenix.skin.SkinPackets.register(event);
+        io.github.nekogenix.network.SalivaPackets.register(event);
         event.registrar("1").playToServer(io.github.nekogenix.network.FelineVisionInput.TYPE,
                 io.github.nekogenix.network.FelineVisionInput.STREAM_CODEC,
                 (payload, context) -> io.github.nekogenix.gameplay.FelineVisionControl.receive(context.player(), payload.automatic(), payload.enabled()));

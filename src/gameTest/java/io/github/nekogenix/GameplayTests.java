@@ -232,20 +232,24 @@ public final class GameplayTests {
         helper.runAfterDelay(5, () -> helper.assertTrue(creeper.getTarget() == null,
                 "A creeper releases its existing target when that player becomes neko"));
         helper.runAfterDelay(65, () -> {
+            creeper.discard();
             Cat cat = helper.spawn(EntityType.CAT, new BlockPos(2, 2, 2));
             cat.tame(player);
             player.setItemInHand(InteractionHand.MAIN_HAND, Content.COTTON_SWAB.toStack(2));
             NeoForge.EVENT_BUS.post(new PlayerInteractEvent.EntityInteract(player, InteractionHand.MAIN_HAND, cat));
-            helper.assertTrue(player.getInventory().countItem(Content.SALIVA_SWAB.get()) == 1,
-                    "An owned tame cat yields one sample");
-            helper.assertTrue(player.getMainHandItem().getCount() == 1, "Sampling consumes one cotton swab");
+            helper.assertTrue(io.github.nekogenix.gameplay.SalivaCollection.active(player),
+                    "An owned tame cat starts saliva collection");
+            helper.assertTrue(player.getInventory().countItem(Content.SALIVA_SWAB.get()) == 0
+                    && player.getMainHandItem().getCount() == 2,
+                    "Starting saliva collection does not grant or consume items early");
+            io.github.nekogenix.gameplay.SalivaCollection.abort(player);
             cat.setOwnerUUID(UUID.randomUUID());
             float before = player.getHealth();
             NeoForge.EVENT_BUS.post(new PlayerInteractEvent.EntityInteract(player, InteractionHand.MAIN_HAND, cat));
             helper.assertTrue(player.getHealth() < before, "A foreign cat bites immediately");
             NeoForge.EVENT_BUS.post(new PlayerInteractEvent.EntityInteract(player, InteractionHand.MAIN_HAND, cat));
-            helper.assertTrue(player.getInventory().countItem(Content.SALIVA_SWAB.get()) == 1
-                    && player.getMainHandItem().getCount() == 1, "A foreign cat provides no sample and consumes no swab");
+            helper.assertTrue(player.getInventory().countItem(Content.SALIVA_SWAB.get()) == 0
+                    && player.getMainHandItem().getCount() == 2, "A foreign cat provides no sample and consumes no swab");
             remove(player);
             helper.succeed();
         });

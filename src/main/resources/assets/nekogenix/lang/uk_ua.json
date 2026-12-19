@@ -151,5 +151,15 @@
   "advancements.nekogenix.finish_what_you_started.title": "Завершити почате",
   "advancements.nekogenix.finish_what_you_started.description": "Пройти останню стадію перетворення на кота.",
   "advancements.nekogenix.dual_injection.title": "Парубок моторний",
-  "advancements.nekogenix.dual_injection.description": "Ввести дві Неко-ін’єкції одночасно."
+  "advancements.nekogenix.dual_injection.description": "Ввести дві Неко-ін’єкції одночасно.",
+  "minigame.nekogenix.saliva.title": "Збір котячої слини",
+  "minigame.nekogenix.saliva.amount": "Слина",
+  "minigame.nekogenix.saliva.irritation": "Роздратування",
+  "minigame.nekogenix.saliva.effort": "Зусилля",
+  "minigame.nekogenix.saliva.guide": "Плавно ведіть паличкою вздовж позначеного шляху",
+  "minigame.nekogenix.saliva.hold_effort": "Утримуйте Пробіл і тримайте зусилля посередині",
+  "minigame.nekogenix.saliva.monsters": "Не можна збирати слину, поки поруч є монстри",
+  "minigame.nekogenix.saliva.cooldown": "Цьому коту треба трохи відпочити",
+  "minigame.nekogenix.saliva.success": "Зразок слини зібрано",
+  "minigame.nekogenix.saliva.failed": "Роздратований кіт вкусив вас"
 }

@@ -1,5 +1,7 @@
 package io.github.nekogenix;
 
+import io.github.nekogenix.gameplay.SalivaCollection;
+import io.github.nekogenix.gameplay.SalivaTongueMotion;
 import io.github.nekogenix.state.BreedingState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -9,17 +11,117 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.goal.AvoidEntityGoal;
 import net.minecraft.world.entity.animal.Cat;
+import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 @GameTestHolder(Nekogenix.ID)
 @PrefixGameTestTemplate(false)
 public final class BreedingTests {
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void salivaExitFailsAtHalfIrritation(GameTestHelper helper) {
+        ServerPlayer player = GameplayTests.player(helper);
+        BlockPos origin = floor(helper, 200, 4);
+        player.teleportTo(origin.getX(), origin.getY(), origin.getZ());
+        Cat cat = EntityType.CAT.create(helper.getLevel());
+        cat.tame(player);
+        cat.setNoAi(true);
+        cat.moveTo(player.getX() + 1, player.getY(), player.getZ());
+        helper.getLevel().addFreshEntity(cat);
+        player.setItemInHand(InteractionHand.MAIN_HAND, Content.COTTON_SWAB.toStack());
+        helper.runAfterDelay(65, () -> {
+            float health = player.getHealth();
+            try {
+                for (int outOfBoundsTicks : new int[] {41, 42}) {
+                    helper.assertTrue(SalivaCollection.start(player, cat, InteractionHand.MAIN_HAND),
+                            "The sample session starts");
+                    for (int tick = 0; tick < 40 + outOfBoundsTicks; tick++) {
+                        SalivaCollection.input(player, tick % 2 * 1000, 0, false);
+                        SalivaCollection.tick(new PlayerTickEvent.Post(player));
+                    }
+                    SalivaCollection.abort(player);
+                    helper.assertFalse(SalivaCollection.active(player), "Exiting closes the sample session");
+                    helper.assertTrue(outOfBoundsTicks == 41 ? player.getHealth() == health : player.getHealth() < health,
+                            "Exiting only causes a bite once irritation reaches at least half");
+                }
+                long now = helper.getLevel().getGameTime();
+                String cooldownKey = "nekogenix_saliva_cooldown_until";
+                long availableAt = cat.getPersistentData().getLong(cooldownKey);
+                helper.assertTrue(availableAt == now + 1200, "Failure sets a one-minute cooldown on the cat");
+                helper.assertFalse(SalivaCollection.start(player, cat, InteractionHand.MAIN_HAND),
+                        "The same cat cannot be sampled again during the cooldown");
+                cat.getPersistentData().putLong(cooldownKey, now);
+                helper.assertTrue(SalivaCollection.start(player, cat, InteractionHand.MAIN_HAND),
+                        "The same cat can be sampled as soon as the cooldown expires");
+                SalivaCollection.abort(player);
+            } finally {
+                cat.discard();
+                GameplayTests.remove(player);
+            }
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty")
+    public static void salivaTongueChecksItsBentBody(GameTestHelper helper) {
+        var left = SalivaTongueMotion.sweep(62, 88, 1);
+        var right = SalivaTongueMotion.sweep(114, 88, 1);
+        int tip = SalivaTongueMotion.TIP_ROW;
+        helper.assertTrue(left.centerX(16) == 88 && right.centerX(16) == 88 && left.y(16) == 32 && right.y(16) == 32,
+                "The tongue base stays fixed during a sweep");
+        helper.assertTrue(left.centerX(tip) > 62 && right.centerX(tip) < 114 && left.y(tip) == 120 && right.y(tip) == 120,
+                "The tip curves back toward the front teeth while the body sweeps sideways");
+        helper.assertTrue(SalivaTongueMotion.touches(73, 59, 62, 88, 1),
+                "The sweeping tongue hits well above its tip");
+        helper.assertTrue(SalivaTongueMotion.touches(62, 88, 62, 88, 1),
+                "The warning marks where the tongue's body will reach");
+        helper.assertTrue(SalivaTongueMotion.touches(left.centerX(tip - 2), left.y(tip - 2), 62, 88, 1),
+                "The tip can hit near the front teeth");
+        helper.assertFalse(SalivaTongueMotion.touches(105, 85, 62, 88, 1),
+                "The empty space beside the bent tongue does not hit");
+        var closing = SalivaTongueMotion.jawClosing(12, .5F);
+        helper.assertTrue(closing.y(tip) < left.y(tip) && closing.y(16) == 32,
+                "When the jaw closes the tongue pulls its tip back while the base stays fixed");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void ownedCatStartsSalivaMinigameAndNearbyMonsterBlocksIt(GameTestHelper helper) {
+        ServerPlayer player = GameplayTests.player(helper);
+        Cat cat = EntityType.CAT.create(helper.getLevel());
+        cat.tame(player);
+        cat.moveTo(player.getX() + 1, player.getY(), player.getZ());
+        helper.getLevel().addFreshEntity(cat);
+        player.setItemInHand(InteractionHand.MAIN_HAND, Content.COTTON_SWAB.toStack(2));
+
+        interact(player, cat);
+        helper.assertTrue(io.github.nekogenix.gameplay.SalivaCollection.active(player),
+                "An owned cat starts the saliva collection minigame");
+        helper.assertTrue(player.getMainHandItem().getCount() == 2
+                        && player.getInventory().countItem(Content.SALIVA_SWAB.get()) == 0,
+                "Starting the minigame neither consumes the swab nor grants the reward early");
+        io.github.nekogenix.gameplay.SalivaCollection.abort(player);
+
+        Zombie zombie = EntityType.ZOMBIE.create(helper.getLevel());
+        zombie.moveTo(player.getX() + 2, player.getY(), player.getZ());
+        helper.getLevel().addFreshEntity(zombie);
+        interact(player, cat);
+        helper.assertFalse(io.github.nekogenix.gameplay.SalivaCollection.active(player),
+                "A nearby hostile monster blocks starting the minigame");
+        helper.assertTrue(player.getMainHandItem().getCount() == 2,
+                "A blocked attempt does not consume the cotton swab");
+        zombie.discard();
+        cat.discard();
+        GameplayTests.remove(player);
+        helper.succeed();
+    }
+
     @GameTest(template = "empty", timeoutTicks = 180)
     public static void wildCatRetaliationAndFelineTrust(GameTestHelper helper) {
         ServerPlayer player = GameplayTests.player(helper);

@@ -151,5 +151,15 @@
   "advancements.nekogenix.finish_what_you_started.title": "Закончить начатое",
   "advancements.nekogenix.finish_what_you_started.description": "Пройти последнюю стадию превращения в кота.",
   "advancements.nekogenix.dual_injection.title": "Прёт, прёт, прёт! Да!",
-  "advancements.nekogenix.dual_injection.description": "Ввести две Неко-инъекции одновременно."
+  "advancements.nekogenix.dual_injection.description": "Ввести две Неко-инъекции одновременно.",
+  "minigame.nekogenix.saliva.title": "Сбор кошачьей слюны",
+  "minigame.nekogenix.saliva.amount": "Слюна",
+  "minigame.nekogenix.saliva.irritation": "Раздражение",
+  "minigame.nekogenix.saliva.effort": "Усилие",
+  "minigame.nekogenix.saliva.guide": "Плавно ведите палочкой вдоль отмеченного пути",
+  "minigame.nekogenix.saliva.hold_effort": "Удерживайте Пробел и держите усилие в середине",
+  "minigame.nekogenix.saliva.monsters": "Нельзя собирать слюну, пока рядом есть монстры",
+  "minigame.nekogenix.saliva.cooldown": "Этому коту нужно немного отдохнуть",
+  "minigame.nekogenix.saliva.success": "Образец слюны собран",
+  "minigame.nekogenix.saliva.failed": "Раздражённый кот укусил вас"
 }
