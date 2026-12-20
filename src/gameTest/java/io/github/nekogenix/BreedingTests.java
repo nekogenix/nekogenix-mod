@@ -69,24 +69,33 @@ public final class BreedingTests {
     }
 
     @GameTest(template = "empty")
-    public static void salivaTongueChecksItsBentBody(GameTestHelper helper) {
+    public static void salivaTongueReachesWithItsTip(GameTestHelper helper) {
         var left = SalivaTongueMotion.sweep(62, 88, 1);
         var right = SalivaTongueMotion.sweep(114, 88, 1);
         int tip = SalivaTongueMotion.TIP_ROW;
         helper.assertTrue(left.centerX(16) == 88 && right.centerX(16) == 88 && left.y(16) == 32 && right.y(16) == 32,
                 "The tongue base stays fixed during a sweep");
-        helper.assertTrue(left.centerX(tip) > 62 && right.centerX(tip) < 114 && left.y(tip) == 120 && right.y(tip) == 120,
-                "The tip curves back toward the front teeth while the body sweeps sideways");
+        for (int[] target : new int[][] {{62, 88}, {114, 88}, {72, 105}, {104, 105}}) {
+            int x = target[0], y = target[1];
+            var pose = SalivaTongueMotion.sweep(x, y, 1);
+            helper.assertTrue(pose.centerX(tip) == x && pose.y(tip) == y, "The tip reaches the warning marker");
+            helper.assertFalse(SalivaTongueMotion.touches(x, y, x, y, 0), "The marker is clear before the reach");
+            helper.assertTrue(SalivaTongueMotion.touches(x, y, x, y, 1), "A swab on the marker is touched by the tip");
+            float sentX = (int) (x * 1000F / 176) * 176F / 1000;
+            float sentY = (int) (y * 1000F / 144) * 144F / 1000;
+            helper.assertTrue(SalivaTongueMotion.touches(sentX, sentY, x, y, 1), "A transmitted swab still hits the tip");
+            helper.assertFalse(SalivaTongueMotion.touches(x, y + 10, x, y, 1), "The tongue stops at the marked tooth");
+            helper.assertFalse(SalivaTongueMotion.touches(88, 118, x, y, 1), "The front teeth stay clear");
+        }
         helper.assertTrue(SalivaTongueMotion.touches(73, 59, 62, 88, 1),
                 "The sweeping tongue hits well above its tip");
-        helper.assertTrue(SalivaTongueMotion.touches(62, 88, 62, 88, 1),
-                "The warning marks where the tongue's body will reach");
-        helper.assertTrue(SalivaTongueMotion.touches(left.centerX(tip - 2), left.y(tip - 2), 62, 88, 1),
-                "The tip can hit near the front teeth");
+        helper.assertFalse(SalivaTongueMotion.touches(76, 118, 62, 88, 1)
+                        || SalivaTongueMotion.touches(100, 118, 114, 88, 1),
+                "The old folded-back tip cannot hit the swab");
         helper.assertFalse(SalivaTongueMotion.touches(105, 85, 62, 88, 1),
                 "The empty space beside the bent tongue does not hit");
         var closing = SalivaTongueMotion.jawClosing(12, .5F);
-        helper.assertTrue(closing.y(tip) < left.y(tip) && closing.y(16) == 32,
+        helper.assertTrue(closing.y(tip) < SalivaTongueMotion.REST.y(tip) && closing.y(16) == 32,
                 "When the jaw closes the tongue pulls its tip back while the base stays fixed");
         helper.succeed();
     }

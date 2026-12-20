@@ -113,7 +113,7 @@ public final class NekoBreeding {
 
     private static boolean catReady(Cat cat) {
         return cat.isAlive() && cat.isTame() && cat.getAge() == 0 && cat.isInLove()
-                && !cat.isOrderedToSit() && !cat.isPanicking();
+                && !cat.isOrderedToSit() && !cat.isInSittingPose() && !cat.isPanicking();
     }
 
     private static void hearts(ServerPlayer player) {
@@ -157,6 +157,7 @@ public final class NekoBreeding {
 
         @Override
         public void tick() {
+            if (!catReady(cat)) return;
             cat.getLookControl().setLookAt(partner, 10, cat.getMaxHeadXRot());
             cat.getNavigation().moveTo(partner, Cat.WALK_SPEED_MOD);
             if (++courtship >= 60 && cat.distanceToSqr(partner) < 9) breed(partner, null, cat);

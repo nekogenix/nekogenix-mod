@@ -4,8 +4,12 @@ import io.github.nekogenix.config.ClientConfig;
 import io.github.nekogenix.gameplay.CameraGeometry;
 import io.github.nekogenix.gameplay.CameraPosture;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -28,6 +32,17 @@ public final class CameraPoseRefinementsSmokeTest {
             CatTransformationTests.cat(player);
             player.teleportTo(player.serverLevel(), 12.5, -59.8, .5, 0, 0);
             player.setDeltaMovement(0, 0, 0);
+        }
+        if (age == 280) {
+            check(player.hasEffect(Content.HEAVY_FUR) && !player.isSwimming() && !player.isSprinting(),
+                    "Wet fur stops sprint swimming before the equipment change");
+            var enchantments = player.registryAccess().registryOrThrow(Registries.ENCHANTMENT);
+            var helmet = Items.IRON_HELMET.getDefaultInstance();
+            var boots = Items.IRON_BOOTS.getDefaultInstance();
+            helmet.enchant(enchantments.getHolderOrThrow(Enchantments.AQUA_AFFINITY), 1);
+            boots.enchant(enchantments.getHolderOrThrow(Enchantments.DEPTH_STRIDER), 1);
+            player.setItemSlot(EquipmentSlot.HEAD, helmet);
+            player.setItemSlot(EquipmentSlot.FEET, boots);
         }
         if (age == 300) {
             check(player.isInWaterOrBubble() && player.isSwimming() && CameraPosture.upright(player), "The server keeps the upright cat build during real sprint swimming");
@@ -57,6 +72,11 @@ public final class CameraPoseRefinementsSmokeTest {
                             "The rendered human camera follows " + SETTINGS[i] + " percent: " + actual + " vs " + expected);
                     previous = actual;
                 }
+            }
+            if (age == 274) {
+                check(player.hasEffect(Content.HEAVY_FUR) && !player.isSwimming() && !player.isSprinting()
+                                && player.getZ() > .5 && player.input.hasForwardImpulse(),
+                        "Holding sprint underwater still permits ordinary forward movement with wet fur");
             }
             if (age == 280) mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK);
             if (age == 300) {
