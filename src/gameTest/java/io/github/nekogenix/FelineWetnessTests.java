@@ -13,8 +13,12 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
@@ -189,6 +193,132 @@ public final class FelineWetnessTests {
             GameplayTests.remove(player);
         }
         helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void wetFurStopsSprintSwimmingOnlyInWater(GameTestHelper helper) {
+        var player = GameplayTests.player(helper);
+        var pool = helper.absolutePos(new BlockPos(2, 3, 2));
+        var level = helper.getLevel();
+        try {
+            CatTransformationTests.cat(player);
+            level.setBlockAndUpdate(pool, Blocks.WATER.defaultBlockState());
+            level.setBlockAndUpdate(pool.above(), Blocks.WATER.defaultBlockState());
+            player.setPos(pool.getX() + .5, pool.getY() + .1, pool.getZ() + .5);
+            player.baseTick();
+            tick(player);
+            helper.assertTrue(player.isInWater() && player.hasEffect(Content.HEAVY_FUR), "The cat has wet fur in water");
+            for (int attempt = 0; attempt < 3; attempt++) {
+                player.setSprinting(true);
+                player.setSwimming(true);
+                player.doTick();
+                helper.assertFalse(player.isSprinting() || player.isSwimming(), "Repeated sprint attempts cannot sustain a swim boost");
+            }
+            player.getData(Content.NEKO).setPhase(NekoState.Phase.NEKO);
+            tick(player);
+            player.setSprinting(true);
+            player.setSwimming(true);
+            player.doTick();
+            helper.assertTrue(player.hasEffect(Content.HEAVY_EARS) && player.isSprinting() && player.isSwimming(),
+                    "Heavy ears do not block sprint swimming");
+            player.getData(Content.NEKO).setPhase(NekoState.Phase.CAT);
+            tick(player);
+            level.setBlockAndUpdate(pool.above(), Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(pool, Blocks.AIR.defaultBlockState());
+            player.baseTick();
+            tick(player);
+            helper.assertFalse(player.isInWaterOrBubble(), "The cat is out of the water");
+            player.setSprinting(true);
+            player.doTick();
+            helper.assertTrue(player.hasEffect(Content.HEAVY_FUR) && player.isSprinting(),
+                    "A drying cat can still sprint on land");
+        } finally {
+            level.setBlockAndUpdate(pool.above(), Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(pool, Blocks.AIR.defaultBlockState());
+            GameplayTests.remove(player);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void onlyBothEquippedWaterEnchantmentsProtectEarsAndFur(GameTestHelper helper) {
+        for (var phase : new NekoState.Phase[] {NekoState.Phase.NEKO, NekoState.Phase.CAT_TRANSFORMING, NekoState.Phase.CAT}) {
+            checkWaterProtection(helper, phase);
+        }
+        helper.succeed();
+    }
+
+    private static void checkWaterProtection(GameTestHelper helper, NekoState.Phase phase) {
+        var player = GameplayTests.player(helper);
+        var pool = helper.absolutePos(new BlockPos(2, 3, 2));
+        var level = helper.getLevel();
+        float rain = level.getRainLevel(1);
+        var effect = phase == NekoState.Phase.CAT ? Content.HEAVY_FUR : Content.HEAVY_EARS;
+        try {
+            player.getData(Content.NEKO).setPhase(phase);
+            TransformationHandler.refreshEffects(player);
+            level.setBlockAndUpdate(pool, Blocks.WATER.defaultBlockState());
+            player.setPos(pool.getX() + .5, pool.getY() + .1, pool.getZ() + .5);
+            player.baseTick();
+            helper.assertTrue(player.isInWater(), "The player is in water: " + phase);
+            var enchantments = player.registryAccess().registryOrThrow(Registries.ENCHANTMENT);
+            var helmet = Items.IRON_HELMET.getDefaultInstance();
+            var boots = Items.IRON_BOOTS.getDefaultInstance();
+            helmet.enchant(enchantments.getHolderOrThrow(Enchantments.AQUA_AFFINITY), 1);
+            boots.enchant(enchantments.getHolderOrThrow(Enchantments.DEPTH_STRIDER), 1);
+            player.setItemSlot(EquipmentSlot.HEAD, helmet);
+            player.setItemSlot(EquipmentSlot.MAINHAND, boots);
+            tick(player);
+            helper.assertTrue(player.hasEffect(effect), "Holding the boots gives no protection: " + phase);
+            double wetSneak = player.getAttributeValue(Attributes.SNEAKING_SPEED);
+            player.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            player.setItemSlot(EquipmentSlot.FEET, boots);
+            tick(player);
+            helper.assertFalse(FelineWetness.active(player), "Both level one enchantments remove wetness: " + phase);
+            equal(helper, player.getAttributeValue(Attributes.SNEAKING_SPEED), wetSneak * 2, "Protection restores feline speed: " + phase);
+            player.setSprinting(true);
+            player.setSwimming(true);
+            player.doTick();
+            helper.assertTrue(player.isSprinting() && player.isSwimming(), "The protected player can sprint swim: " + phase);
+            player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
+            tick(player);
+            helper.assertTrue(player.hasEffect(effect), "Removing the helmet restores wetness in water: " + phase);
+            boots.enchant(enchantments.getHolderOrThrow(Enchantments.DEPTH_STRIDER), 3);
+            tick(player);
+            helper.assertTrue(player.hasEffect(effect), "Depth Strider III alone gives no protection: " + phase);
+            player.setItemSlot(EquipmentSlot.HEAD, helmet);
+            tick(player);
+            helper.assertFalse(FelineWetness.active(player), "Higher levels still protect the player: " + phase);
+            player.getData(Content.NEKO).setPhase(phase == NekoState.Phase.CAT ? NekoState.Phase.NEKO : NekoState.Phase.CAT);
+            tick(player);
+            helper.assertFalse(FelineWetness.active(player), "Protection persists across form changes: " + phase);
+            player.getData(Content.NEKO).setPhase(phase);
+
+            level.setBlockAndUpdate(pool, Blocks.AIR.defaultBlockState());
+            level.setRainLevel(1);
+            biome(level, Biomes.PLAINS);
+            player.teleportTo(level, 8.5, 70, 8.5, 0, 0);
+            player.baseTick();
+            tick(player);
+            helper.assertTrue(!player.isInWaterOrBubble() && FelineWetness.exposed(player)
+                    && !FelineWetness.active(player), "The pair protects against open rain on land: " + phase);
+            player.setItemSlot(EquipmentSlot.FEET, ItemStack.EMPTY);
+            tick(player);
+            helper.assertTrue(player.hasEffect(effect), "Removing the boots in rain restores wetness: " + phase);
+            level.setRainLevel(0);
+            tick(player);
+            helper.assertTrue(wetEffect(player).getDuration() == FelineWetness.DRYING_TICKS, "Drying begins: " + phase);
+            player.setItemSlot(EquipmentSlot.FEET, boots);
+            tick(player);
+            helper.assertFalse(FelineWetness.active(player), "Equipping the pair cancels drying: " + phase);
+            player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
+            tick(player);
+            helper.assertFalse(FelineWetness.active(player), "Removing protection on dry land cannot restart drying: " + phase);
+        } finally {
+            level.setRainLevel(rain);
+            level.setBlockAndUpdate(pool, Blocks.AIR.defaultBlockState());
+            GameplayTests.remove(player);
+        }
     }
 
     private static MobEffectInstance wetEffect(ServerPlayer player) {

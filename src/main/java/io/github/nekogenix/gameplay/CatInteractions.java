@@ -2,10 +2,11 @@ package io.github.nekogenix.gameplay;
 
 import io.github.nekogenix.Content;
 import io.github.nekogenix.Nekogenix;
+import java.util.UUID;
+import javax.annotation.Nullable;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.AvoidEntityGoal;
 import net.minecraft.world.entity.animal.Cat;
 import net.minecraft.world.entity.monster.Creeper;
@@ -19,7 +20,7 @@ import net.neoforged.neoforge.event.tick.EntityTickEvent;
 
 @EventBusSubscriber(modid = Nekogenix.ID)
 public final class CatInteractions {
-    private static final String FLEE_UNTIL = "nekogenix_flee_until";
+    private static final String REACTION_UNTIL = "nekogenix_flee_until";
     private static final String FLEE_FROM = "nekogenix_flee_from";
 
     @SubscribeEvent
@@ -31,17 +32,17 @@ public final class CatInteractions {
                 || event.getEntity().isSpectator() || !event.getEntity().canInteractWithEntity(cat, 0)) return;
         Player player = event.getEntity();
         if (cat.isOwnedBy(player)) {
-            if (cat.getPersistentData().getLong(FLEE_UNTIL) > cat.level().getGameTime()) return;
-            event.getItemStack().consume(1, player);
-            var sample = Content.SALIVA_SWAB.toStack();
-            if (!player.addItem(sample)) player.drop(sample, false);
-            cat.level().playSound(null, cat.blockPosition(), SoundEvents.CAT_PURREOW, SoundSource.NEUTRAL, 1.0F, 1.1F);
-        } else if (cat.getPersistentData().getLong(FLEE_UNTIL) <= cat.level().getGameTime()) {
-            cat.getPersistentData().putLong(FLEE_UNTIL, cat.level().getGameTime() + 120);
-            cat.getPersistentData().putUUID(FLEE_FROM, player.getUUID());
+            if (fleeTarget(cat) != null) return;
+            if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer) {
+                SalivaCollection.start(serverPlayer, cat, event.getHand());
+            }
+        } else if (cat.getPersistentData().getLong(REACTION_UNTIL) <= cat.level().getGameTime()) {
+            var data = cat.getPersistentData();
+            data.putLong(REACTION_UNTIL, cat.level().getGameTime() + 120);
+            if (staysSeated(cat)) data.remove(FLEE_FROM);
+            else data.putUUID(FLEE_FROM, player.getUUID());
             cat.doHurtTarget(player);
             cat.setTarget(null);
-            cat.setInSittingPose(false);
             cat.level().playSound(null, cat.blockPosition(), SoundEvents.CAT_HISS, SoundSource.NEUTRAL, 1F, 1.1F);
         }
     }
@@ -69,24 +70,21 @@ public final class CatInteractions {
             });
             cat.goalSelector.addGoal(3, new NekoBreeding.CatPartnerGoal(cat));
             cat.goalSelector.addGoal(0, new AvoidEntityGoal<Player>(cat, Player.class, 16F, 1.8, 1.8,
-                    entity -> fleeing(cat, entity)) {
+                    entity -> entity.getUUID().equals(fleeTarget(cat))) {
                 @Override
                 public boolean canUse() {
-                    return cat.getPersistentData().getLong(FLEE_UNTIL) > cat.level().getGameTime() && super.canUse();
+                    return fleeTarget(cat) != null && super.canUse();
                 }
 
                 @Override
                 public boolean canContinueToUse() {
-                    return cat.getPersistentData().getLong(FLEE_UNTIL) > cat.level().getGameTime() && super.canContinueToUse();
+                    return toAvoid != null && toAvoid.getUUID().equals(fleeTarget(cat)) && super.canContinueToUse();
                 }
 
                 @Override
-                public void start() { cat.setInSittingPose(false); super.start(); }
-
-                @Override
                 public void stop() {
+                    cat.getNavigation().stop();
                     super.stop();
-                    cat.setInSittingPose(cat.isOrderedToSit());
                 }
             });
         }
@@ -100,10 +98,19 @@ public final class CatInteractions {
         vanilla.forEach(cat.goalSelector::removeGoal);
     }
 
-    private static boolean fleeing(Cat cat, LivingEntity entity) {
-        var tag = cat.getPersistentData();
-        return tag.getLong(FLEE_UNTIL) > cat.level().getGameTime() && tag.hasUUID(FLEE_FROM)
-                && tag.getUUID(FLEE_FROM).equals(entity.getUUID());
+    private static boolean staysSeated(Cat cat) {
+        return cat.isTame() && (cat.isOrderedToSit() || cat.isInSittingPose());
+    }
+
+    @Nullable
+    private static UUID fleeTarget(Cat cat) {
+        var data = cat.getPersistentData();
+        if (!data.hasUUID(FLEE_FROM)) return null;
+        if (staysSeated(cat) || data.getLong(REACTION_UNTIL) <= cat.level().getGameTime()) {
+            data.remove(FLEE_FROM);
+            return null;
+        }
+        return data.getUUID(FLEE_FROM);
     }
 
     @SubscribeEvent

@@ -151,5 +151,17 @@
   "advancements.nekogenix.finish_what_you_started.title": "Finish What You Started",
   "advancements.nekogenix.finish_what_you_started.description": "Complete the final stage of your transformation into a cat.",
   "advancements.nekogenix.dual_injection.title": "Tight, Tight, Tight! Yeah!",
-  "advancements.nekogenix.dual_injection.description": "Administer two Neko Injections at once."
+  "advancements.nekogenix.dual_injection.description": "Administer two Neko Injections at once.",
+  "minigame.nekogenix.saliva.title": "Collecting Cat Saliva",
+  "minigame.nekogenix.saliva.amount": "Saliva",
+  "minigame.nekogenix.saliva.irritation": "Irritation",
+  "minigame.nekogenix.saliva.effort": "Effort",
+  "minigame.nekogenix.saliva.guide": "Move the swab gently along the marked path",
+  "minigame.nekogenix.saliva.hold_effort": "The mouth is closing! Hold Space",
+  "minigame.nekogenix.saliva.balance_effort": "Keep the arrow in the green zone",
+  "minigame.nekogenix.saliva.release_effort": "Release Space to ease the pressure",
+  "minigame.nekogenix.saliva.monsters": "You cannot collect saliva while monsters are nearby",
+  "minigame.nekogenix.saliva.cooldown": "This cat needs a little rest",
+  "minigame.nekogenix.saliva.success": "Saliva sample collected",
+  "minigame.nekogenix.saliva.failed": "The irritated cat bit you"
 }
