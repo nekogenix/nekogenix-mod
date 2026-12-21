@@ -1,9 +1,9 @@
 package io.github.nekogenix.skin;
 
 import io.github.nekogenix.Nekogenix;
-import java.security.SecureRandom;
+import java.io.IOException;
 import java.util.HashMap;
-import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -11,6 +11,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -24,16 +25,15 @@ import net.neoforged.neoforge.network.PacketDistributor;
 @EventBusSubscriber(modid = Nekogenix.ID)
 public final class SkinServer {
     private static State state;
-    private static final SecureRandom RANDOM = new SecureRandom();
     private static final class Session {
-        UUID account;
-        String nonce;
-        long challengeExpires, retryAfter, nextApply;
-        boolean verified, verifying;
+        final ServerGamePacketListenerImpl connection;
+        long nextApply, requestWindow;
         int requests;
-        long requestWindow;
         CatSkin skin = CatSkin.DEFAULT;
+
+        Session(ServerPlayer player) { connection = player.connection; }
     }
+
     private static final class State {
         final MinecraftServer server;
         final ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(64), runnable -> {
@@ -43,6 +43,15 @@ public final class SkinServer {
         SkinStore store;
         long nextClean;
         State(MinecraftServer server) { this.server = server; }
+        Session session(ServerPlayer player) {
+            var session = sessions.get(player.getUUID());
+            return session != null && session.connection == player.connection ? session : null;
+        }
+        ServerPlayer owner(UUID id, Session session) {
+            if (state != this || sessions.get(id) != session) return null;
+            var player = server.getPlayerList().getPlayer(id);
+            return player != null && player.connection == session.connection && !player.hasDisconnected() ? player : null;
+        }
         boolean work(Runnable task) {
             try { worker.execute(task); return true; }
             catch (java.util.concurrent.RejectedExecutionException ignored) { return false; }
@@ -55,7 +64,7 @@ public final class SkinServer {
             try {
                 current.store = new SkinStore(current.server.getWorldPath(LevelResource.ROOT).resolve("data/nekogenix/cat_skins"));
                 current.store.clean(System.currentTimeMillis());
-            } catch (java.io.IOException e) { Nekogenix.LOGGER.warn("Cat skin storage unavailable: {}", e.getClass().getSimpleName()); }
+            } catch (IOException e) { Nekogenix.LOGGER.warn("Cat skin storage unavailable: {}", e.getClass().getSimpleName()); }
         });
     }
     @SubscribeEvent public static void stop(ServerStoppingEvent event) {
@@ -66,108 +75,91 @@ public final class SkinServer {
         catch (InterruptedException e) { current.worker.shutdownNow(); Thread.currentThread().interrupt(); }
         current.sessions.clear();
     }
+    @SubscribeEvent public static void login(PlayerEvent.PlayerLoggedInEvent event) {
+        var current = state;
+        if (!(event.getEntity() instanceof ServerPlayer player) || current == null || current.server != player.server
+                || !SkinPackets.supported(player.connection)) return;
+        UUID id = player.getUUID();
+        var session = new Session(player);
+        current.sessions.put(id, session);
+        if (!current.work(() -> {
+            if (current.store == null) return;
+            try {
+                current.store.seen(id, System.currentTimeMillis());
+                var saved = current.store.get(id);
+                if (saved.variant().equals("default")) return;
+                current.server.execute(() -> {
+                    var owner = current.owner(id, session);
+                    if (owner == null) return;
+                    session.skin = saved;
+                    broadcast(current, owner, session);
+                });
+            } catch (IOException e) { Nekogenix.LOGGER.warn("Could not load cat skin for {}", id); }
+        })) Nekogenix.LOGGER.warn("Cat skin storage busy while loading {}", id);
+    }
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
-        if (state != null) state.sessions.remove(event.getEntity().getUUID());
+        if (state != null && event.getEntity() instanceof ServerPlayer player && state.session(player) != null)
+            state.sessions.remove(player.getUUID());
     }
     @SubscribeEvent public static void clean(ServerTickEvent.Post event) {
         var current = state;
         if (current == null || System.currentTimeMillis() < current.nextClean) return;
         current.nextClean = System.currentTimeMillis() + TimeUnit.HOURS.toMillis(24);
-        var active = current.sessions.values().stream().filter(s -> s.verified).map(s -> s.account).toList();
+        var active = List.copyOf(current.sessions.keySet());
         current.work(() -> {
             if (current.store == null) return;
             try {
                 long now = System.currentTimeMillis();
                 current.store.seen(active, now);
                 current.store.clean(now);
-            } catch (java.io.IOException e) { Nekogenix.LOGGER.warn("Cat skin cleanup could not complete"); }
+            } catch (IOException e) { Nekogenix.LOGGER.warn("Cat skin cleanup could not complete"); }
         });
     }
 
-    public static void hello(Player entity, UUID account) {
-        if (!(entity instanceof ServerPlayer player) || state == null) return;
-        var session = state.sessions.computeIfAbsent(player.getUUID(), id -> new Session());
-        long now = System.currentTimeMillis();
-        if (session.verified || session.verifying || now < session.retryAfter) return;
-        session.retryAfter = now + TimeUnit.SECONDS.toMillis(30);
-        session.account = account;
-        byte[] random = new byte[20]; RANDOM.nextBytes(random);
-        session.nonce = HexFormat.of().formatHex(random);
-        session.challengeExpires = now + TimeUnit.SECONDS.toMillis(90);
-        PacketDistributor.sendToPlayer(player, new SkinPackets.Challenge(session.nonce));
-    }
-
-    public static void proof(Player entity) {
-        if (!(entity instanceof ServerPlayer player) || state == null) return;
-        var current = state;
-        var session = current.sessions.get(player.getUUID());
-        if (session == null || session.nonce == null || session.verifying || session.verified
-                || System.currentTimeMillis() > session.challengeExpires) return;
-        String nonce = session.nonce, name = player.getGameProfile().getName();
-        session.nonce = null; session.verifying = true;
-        if (!current.work(() -> {
-            boolean verified = false;
-            CatSkin saved = CatSkin.DEFAULT;
-            try {
-                var result = current.server.getSessionService().hasJoinedServer(name, nonce, null);
-                verified = result != null && result.profile().getId().equals(session.account)
-                        && result.profile().getName().equalsIgnoreCase(name);
-                if (verified && current.store != null) {
-                    current.store.seen(session.account, System.currentTimeMillis());
-                    saved = current.store.get(session.account);
-                }
-            } catch (Exception ignored) {}
-            boolean allowed = verified; CatSkin skin = saved;
-            current.server.execute(() -> {
-                if (state != current || current.sessions.get(player.getUUID()) != session || player.hasDisconnected()) return;
-                session.verifying = false; session.verified = allowed; session.skin = skin;
-                PacketDistributor.sendToPlayer(player, new SkinPackets.Status(allowed, allowed ? "ready" : "license_required"));
-                if (allowed) broadcast(current, player, session);
-            });
-        })) {
-            session.verifying = false;
-            PacketDistributor.sendToPlayer(player, new SkinPackets.Status(false, "license_required"));
-        }
-    }
-
     public static void apply(Player entity, CatSkin skin) {
-        if (!(entity instanceof ServerPlayer player) || state == null) return;
-        var current = state; var session = current.sessions.get(player.getUUID());
-        if (session == null || !session.verified) return;
-        if (System.currentTimeMillis() < session.nextApply) {
-            PacketDistributor.sendToPlayer(player, new SkinPackets.Status(true, "wait"));
+        var current = state;
+        if (!(entity instanceof ServerPlayer player) || current == null) return;
+        var session = current.session(player);
+        if (session == null) return;
+        long now = System.currentTimeMillis();
+        if (now < session.nextApply) {
+            PacketDistributor.sendToPlayer(player, SkinPackets.Result.WAIT);
             return;
         }
-        session.nextApply = System.currentTimeMillis() + 2000;
+        session.nextApply = now + 2000;
+        UUID id = player.getUUID();
         if (!current.work(() -> {
             try {
-                if (current.store == null) throw new java.io.IOException("storage_unavailable");
+                if (current.store == null) throw new IOException("storage_unavailable");
                 CatSkin valid = skin.validated();
-                current.store.put(session.account, valid, System.currentTimeMillis());
+                current.store.put(id, valid, System.currentTimeMillis());
                 current.server.execute(() -> {
-                    if (state != current || current.sessions.get(player.getUUID()) != session) return;
-                    session.skin = valid; broadcast(current, player, session);
-                    PacketDistributor.sendToPlayer(player, new SkinPackets.Status(true, "applied"));
+                    var owner = current.owner(id, session);
+                    if (owner == null) return;
+                    session.skin = valid;
+                    broadcast(current, owner, session);
+                    PacketDistributor.sendToPlayer(owner, SkinPackets.Result.APPLIED);
                 });
-            } catch (java.io.IOException e) {
+            } catch (IOException e) {
                 current.server.execute(() -> {
-                    if (state == current && current.sessions.get(player.getUUID()) == session)
-                        PacketDistributor.sendToPlayer(player, new SkinPackets.Status(true, "upload_failed"));
+                    var owner = current.owner(id, session);
+                    if (owner != null) PacketDistributor.sendToPlayer(owner, SkinPackets.Result.UPLOAD_FAILED);
                 });
             }
-        })) PacketDistributor.sendToPlayer(player, new SkinPackets.Status(true, "upload_failed"));
+        })) PacketDistributor.sendToPlayer(player, SkinPackets.Result.UPLOAD_FAILED);
     }
 
     public static void request(Player entity, UUID target, boolean texture) {
         if (!(entity instanceof ServerPlayer player) || state == null) return;
-        var session = state.sessions.get(player.getUUID());
-        if (session == null || !session.verified) return;
+        var session = state.session(player);
+        if (session == null) return;
         long now = System.currentTimeMillis();
         if (now - session.requestWindow >= 1000) { session.requests = 0; session.requestWindow = now; }
         if (++session.requests > 16) return;
         var owner = state.server.getPlayerList().getPlayer(target);
-        var skin = state.sessions.get(target);
-        if (owner != null && skin != null && skin.verified && owner.serverLevel() == player.serverLevel()
+        if (owner == null) return;
+        var skin = state.session(owner);
+        if (skin != null && owner.serverLevel() == player.serverLevel()
                 && owner.distanceToSqr(player) < 192 * 192) {
             if (texture) PacketDistributor.sendToPlayer(player, new SkinPackets.Update(target, skin.skin));
             else PacketDistributor.sendToPlayer(player, offer(target, skin.skin));
@@ -176,8 +168,8 @@ public final class SkinServer {
 
     private static void broadcast(State current, ServerPlayer owner, Session skin) {
         for (var player : current.server.getPlayerList().getPlayers()) {
-            var viewer = current.sessions.get(player.getUUID());
-            if (viewer != null && viewer.verified && player.serverLevel() == owner.serverLevel() && player.distanceToSqr(owner) < 192 * 192)
+            if (player != owner && current.session(player) != null && player.serverLevel() == owner.serverLevel()
+                    && player.distanceToSqr(owner) < 192 * 192)
                 PacketDistributor.sendToPlayer(player, offer(owner.getUUID(), skin.skin));
         }
     }

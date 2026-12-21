@@ -5,11 +5,19 @@ import io.github.nekogenix.skin.CatSkin;
 import io.github.nekogenix.skin.SkinPackets;
 import io.github.nekogenix.skin.SkinServer;
 import io.github.nekogenix.skin.SkinStore;
+import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.util.ReferenceCountUtil;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -37,6 +45,11 @@ public final class CatSkinTests {
         try {
             SkinPackets.Apply.CODEC.encode(buffer, new SkinPackets.Apply(skin));
             helper.assertTrue(SkinPackets.Apply.CODEC.decode(buffer).skin().hash().equals(skin.hash()), "PNG packets round trip without changing their contents");
+            for (var result : SkinPackets.Result.values()) {
+                buffer.clear();
+                SkinPackets.Result.CODEC.encode(buffer, result);
+                helper.assertTrue(SkinPackets.Result.CODEC.decode(buffer) == result && !buffer.isReadable(), "Upload result round trip");
+            }
             buffer.clear(); buffer.writeUtf("custom"); buffer.writeVarInt(CatSkin.MAX_BYTES + 1);
             boolean rejected = false;
             try { SkinPackets.Apply.CODEC.decode(buffer); } catch (RuntimeException e) { rejected = true; }
@@ -156,21 +169,80 @@ public final class CatSkinTests {
         } finally { remove(directory); }
     }
 
-    @GameTest(template = "empty", timeoutTicks = 30)
-    public static void skinUploadsCannotSkipAuthentication(GameTestHelper helper) throws Exception {
-        var player = GameplayTests.player(helper);
-        SkinServer.apply(player, new CatSkin("jellie", new byte[0]));
-        SkinServer.proof(player);
-        SkinServer.request(player, player.getUUID(), true);
-        helper.runAfterDelay(10, () -> {
+    @GameTest(template = "empty")
+    public static void connectedPlayersShareTheirOwnCatSkins(GameTestHelper helper) throws Exception {
+        var owner = GameplayTests.player(helper);
+        var viewer = GameplayTests.player(helper);
+        var custom = new CatSkin("custom", png(64, 32, 0xff88cc55)).validated();
+        var vanilla = new CatSkin("jellie", new byte[0]);
+        SkinServer.apply(owner, custom);
+        SkinServer.apply(viewer, vanilla);
+        helper.runAfterDelay(20, () -> {
             try {
                 Path directory = helper.getLevel().getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("data/nekogenix/cat_skins");
                 var store = new SkinStore(directory);
-                helper.assertTrue(store.get(player.getUUID()).variant().equals("default"), "An unauthenticated upload never reaches persistent skin storage");
+                helper.assertTrue(store.get(owner.getUUID()).hash().equals(custom.hash()), "The sender owns the saved custom skin");
+                helper.assertTrue(store.get(viewer.getUUID()).variant().equals("jellie"), "Each player keeps an independent skin");
+                helper.assertTrue(packets(viewer).contains(new SkinPackets.Offer(owner.getUUID(), "custom", custom.hash())),
+                        "A nearby player sees the custom skin offer");
+                helper.assertTrue(packets(owner).contains(new SkinPackets.Offer(viewer.getUUID(), "jellie", vanilla.hash())),
+                        "A nearby player sees a vanilla coat without a download");
+                SkinServer.request(viewer, owner.getUUID(), true);
+                helper.assertTrue(packets(viewer).stream().anyMatch(p -> p instanceof SkinPackets.Update update
+                        && update.player().equals(owner.getUUID()) && update.skin().hash().equals(custom.hash())),
+                        "The owner and PNG match the offer");
+                viewer.setPos(owner.getX() + 193, owner.getY(), owner.getZ());
+                SkinServer.request(viewer, owner.getUUID(), true);
+                helper.assertFalse(packets(viewer).stream().anyMatch(SkinPackets.Update.class::isInstance),
+                        "Distant players cannot download the texture");
                 helper.succeed();
             } catch (java.io.IOException e) { throw new IllegalStateException(e); }
-            finally { GameplayTests.remove(player); }
+            finally { GameplayTests.remove(owner); GameplayTests.remove(viewer); }
         });
+    }
+
+    @GameTest(template = "empty")
+    public static void reconnectRestoresCoatAndRejectsBadReplacements(GameTestHelper helper) {
+        var player = GameplayTests.player(helper);
+        var viewer = GameplayTests.player(helper);
+        var coat = new CatSkin("red", new byte[0]);
+        var offer = new SkinPackets.Offer(player.getUUID(), "red", coat.hash());
+        SkinServer.apply(player, coat);
+        SkinServer.apply(player, new CatSkin("white", new byte[0]));
+        helper.assertTrue(packets(player).contains(SkinPackets.Result.WAIT), "Rapid changes must wait");
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(packets(viewer).contains(offer), "The first coat reaches the viewer"))
+                .thenExecute(() -> {
+                    SkinServer.logout(new PlayerEvent.PlayerLoggedOutEvent(player));
+                    SkinServer.apply(player, new CatSkin("black", new byte[0]));
+                    SkinServer.request(viewer, player.getUUID(), true);
+                    helper.assertFalse(packets(viewer).stream().anyMatch(SkinPackets.Update.class::isInstance),
+                            "A closed session no longer supplies textures");
+                    SkinServer.login(new PlayerEvent.PlayerLoggedInEvent(player));
+                    SkinServer.apply(player, new CatSkin("custom", new byte[] {1, 2, 3}));
+                })
+                .thenWaitUntil(() -> helper.assertTrue(packets(player).contains(SkinPackets.Result.UPLOAD_FAILED),
+                        "A malformed upload must report failure"))
+                .thenExecute(() -> {
+                    try {
+                        helper.assertTrue(packets(viewer).contains(offer), "The saved coat is restored on login");
+                        SkinServer.request(viewer, player.getUUID(), false);
+                        helper.assertTrue(packets(viewer).contains(offer), "Failed uploads keep the last valid coat");
+                    } finally { GameplayTests.remove(player); GameplayTests.remove(viewer); }
+                }).thenSucceed();
+    }
+
+    private static List<CustomPacketPayload> packets(ServerPlayer player) {
+        var channel = (EmbeddedChannel) player.connection.getConnection().channel();
+        channel.flushOutbound();
+        channel.runPendingTasks();
+        var payloads = new ArrayList<CustomPacketPayload>();
+        Object message;
+        while ((message = channel.readOutbound()) != null) {
+            if (message instanceof ClientboundCustomPayloadPacket packet) payloads.add(packet.payload());
+            ReferenceCountUtil.release(message);
+        }
+        return payloads;
     }
 
     static byte[] png(int width, int height, int color) throws java.io.IOException {

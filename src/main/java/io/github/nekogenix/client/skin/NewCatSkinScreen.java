@@ -50,15 +50,14 @@ public final class NewCatSkinScreen extends Screen {
         int buttonWidth = (width - 32) / 3;
         addRenderableWidget(Button.builder(CommonComponents.GUI_CANCEL, button -> onClose()).bounds(12, height - 28, buttonWidth, 20).build());
         save = addRenderableWidget(Button.builder(text("save"), button -> save(false)).bounds(16 + buttonWidth, height - 28, buttonWidth, 20).build());
-        use = addRenderableWidget(Button.builder(text("save_use"), button -> save(true)).bounds(20 + buttonWidth * 2, height - 28, buttonWidth, 20)
-                .tooltip(Tooltip.create(text("save_offline"))).build());
+        use = addRenderableWidget(Button.builder(text("save_use"), button -> save(true)).bounds(20 + buttonWidth * 2, height - 28, buttonWidth, 20).build());
         refresh(); setInitialFocus(name);
     }
 
     private void refresh() {
         if (save == null) return;
         save.active = draft != null && !reading && !saving && !name.getValue().isBlank();
-        use.active = save.active && CatSkins.licensed() && !CatSkins.checking();
+        use.active = save.active;
         browse.active = !saving && !picker;
         export.active = template != null && !saving && !picker;
     }
@@ -79,12 +78,11 @@ public final class NewCatSkinScreen extends Screen {
         graphics.disableScissor();
         graphics.drawCenteredString(font, text("drag"), panel / 2 + 8, height - 51, 0x89989f);
         graphics.drawString(font, font.plainSubstrByWidth(filename.isEmpty() ? text("no_file").getString() : filename, controlWidth), controls, 166, 0xffffff, false);
-        Component hint = status.getString().isEmpty() && !CatSkins.licensed() ? text("save_offline") : status;
         graphics.enableScissor(controls, 180, width - 8, height - 36);
-        graphics.drawWordWrap(font, hint, controls, 182, controlWidth, 0xd8bf8c);
+        graphics.drawWordWrap(font, status, controls, 182, controlWidth, 0xd8bf8c);
         graphics.disableScissor();
-        if (!hint.getString().isEmpty() && mouseX >= controls && mouseY >= 178 && mouseY < height - 35)
-            graphics.renderTooltip(font, font.split(hint, Math.min(250, width - 30)), mouseX, mouseY);
+        if (!status.getString().isEmpty() && mouseX >= controls && mouseY >= 178 && mouseY < height - 35)
+            graphics.renderTooltip(font, font.split(status, Math.min(250, width - 30)), mouseX, mouseY);
     }
 
     @Override public void onFilesDrop(List<Path> paths) {
@@ -100,7 +98,7 @@ public final class NewCatSkinScreen extends Screen {
     }
 
     public void save(boolean apply) {
-        if (!save.active || apply && !use.active) return;
+        if (!save.active) return;
         saving = true; refresh();
         CatSkins.saveDraft(name.getValue(), draft, skin -> {
             saving = false;
