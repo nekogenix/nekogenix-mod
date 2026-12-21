@@ -9,7 +9,6 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.OptionsList;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.layouts.HeaderAndFooterLayout;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.narration.NarratedElementType;
@@ -31,7 +30,6 @@ public final class CatSkinScreen extends Screen {
     private CatSkin choice = CatSkins.selected();
     private CatSkinPreview preview;
     private EditBox name;
-    private Button verify;
     private Component hoverTip;
     private int scroll, previewWidth, gridX, columns, tileWidth, tileHeight, bottom;
     private float rotation = 145, zoom = 1;
@@ -51,12 +49,10 @@ public final class CatSkinScreen extends Screen {
         }).bounds(14, bottom - 37, previewWidth - 12, 20).build());
         name = addRenderableWidget(new EditBox(font, 20, 43, previewWidth - 38, 16, text("rename")));
         name.setMaxLength(32); name.setBordered(false); name.setTextColor(0xe4f1ee);
-        verify = addRenderableWidget(new VerifyButton(width - 28, 7));
         var footer = new HeaderAndFooterLayout(this);
         footer.addToFooter(Button.builder(CommonComponents.GUI_DONE, button -> onClose()).width(200).build());
         footer.arrangeElements(); footer.visitWidgets(this::addRenderableWidget);
         lastEntries = null; sync(); updateName();
-        if (!CatSkins.licensed()) CatSkins.verify();
     }
 
     private void sync() {
@@ -72,7 +68,6 @@ public final class CatSkinScreen extends Screen {
             lastEntries = entries;
             if (!name.isFocused()) updateName();
         }
-        verify.visible = !CatSkins.licensed(); verify.active = !CatSkins.checking();
         scroll = Math.clamp(scroll, 0, maxScroll()); layoutCards();
     }
 
@@ -129,7 +124,7 @@ public final class CatSkinScreen extends Screen {
         }
         for (var widget : renderables) widget.render(graphics, mouseX, mouseY, partial);
         var status = CatSkins.message();
-        graphics.drawString(font, font.plainSubstrByWidth(status.getString(), width - 24), 12, height - 49, CatSkins.licensed() ? 0xa7b4bc : 0xd8bf8c, false);
+        graphics.drawString(font, font.plainSubstrByWidth(status.getString(), width - 24), 12, height - 49, 0xa7b4bc, false);
         if (mouseY >= height - 52 && mouseY < height - 34 && !status.getString().isEmpty()) hoverTip = status;
         if (hoverTip != null) graphics.renderTooltip(font, font.split(hoverTip, Math.min(250, width - 30)), mouseX, mouseY);
     }
@@ -183,7 +178,7 @@ public final class CatSkinScreen extends Screen {
         }
         boolean custom() { return entry != null && entry.skin().variant().equals("custom"); }
         boolean used() { return entry != null && same(entry.skin(), CatSkins.selected()); }
-        boolean canUse() { return !used() && CatSkins.loaded() && CatSkins.licensed() && !CatSkins.checking(); }
+        boolean canUse() { return !used() && CatSkins.loaded(); }
         int actionY() { return getY() + getHeight() - 21; }
         int useX() { return getX() + getWidth() - (custom() ? 40 : 21); }
         void use() { if (entry != null && canUse()) { pick(entry.skin()); CatSkins.apply(entry.skin()); } }
@@ -227,7 +222,7 @@ public final class CatSkinScreen extends Screen {
             preview.render(graphics, entry.skin(), x + w / 2, y + h / 2 + (int)(scale * .4F), scale, 145);
             if (used) icon(graphics, 0, x + w - 20, y + 3, 0xffa6d6a4);
             if (hovered) {
-                if (!used) action(graphics, 0, useX(), actionY(), mouseX, mouseY, canUse(), canUse() ? text("use") : text("license_required"));
+                if (!used) action(graphics, 0, useX(), actionY(), mouseX, mouseY, canUse(), text("use"));
                 if (custom()) action(graphics, 1, x + w - 21, actionY(), mouseX, mouseY, true, text("delete"));
             }
             if (isHovered && mouseY < y + 22 && font.width(getMessage()) > labelWidth) hoverTip = getMessage();
@@ -257,16 +252,6 @@ public final class CatSkinScreen extends Screen {
         } else if (type == 2) {
             for (int i = 0; i < 7; i++) graphics.fill(x + i, y + 7 - i, x + i + 2, y + 9 - i, color);
             graphics.fill(x, y + 9, x + 2, y + 10, color);
-        } else if (type == 3) {
-            graphics.fill(x + 1, y + 1, x + 6, y + 6, color); graphics.fill(x + 2, y + 2, x + 5, y + 5, 0xff243c37);
-            graphics.fill(x + 5, y + 5, x + 9, y + 7, color); graphics.fill(x + 7, y + 6, x + 9, y + 9, color);
-        }
-    }
-    private final class VerifyButton extends Button {
-        VerifyButton(int x, int y) { super(x, y, 18, 18, text("verify"), button -> CatSkins.verify(), DEFAULT_NARRATION); setTooltip(Tooltip.create(text("verify"))); }
-        @Override protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partial) {
-            graphics.fill(getX(), getY(), getX() + 18, getY() + 18, isHoveredOrFocused() ? 0xff405b57 : 0xff1c302d);
-            icon(graphics, 3, getX(), getY(), active ? 0xffd8bf8c : 0xff75817d);
         }
     }
 

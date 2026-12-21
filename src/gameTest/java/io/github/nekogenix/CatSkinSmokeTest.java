@@ -31,7 +31,7 @@ public final class CatSkinSmokeTest {
         private static Path imported, rejected, template;
         private static CatSkin testSkin;
         private static CatNameplatePreview nameplates;
-        private static int menuTicks = -1, previousSkins;
+        private static int menuTicks = -1, previousSkins, screenTicks;
 
         @SubscribeEvent public static void status(net.neoforged.neoforge.client.event.ClientTickEvent.Pre event) throws java.io.IOException {
             if (!ENABLED) return;
@@ -40,13 +40,30 @@ public final class CatSkinSmokeTest {
                 if (++menuTicks == 20) capture = "cat-skins-main-menu.png";
                 if (menuTicks == 30) {
                     check(mc.screen instanceof NewCatSkinScreen && mc.level == null, "The form also works outside a world");
-                    Nekogenix.LOGGER.info("Nekogenix skins smoke passed: custom texture draft naming UV export cancellation persistence preview deletion and unlicensed session rejection");
+                    mc.screen.onFilesDrop(List.of(imported));
+                }
+                if (menuTicks == 50) {
+                    name(mc.screen).setValue("Midnight Mint");
+                    check(button(mc.screen, "save_use").active, "Save and Use works without a world");
+                    button(mc.screen, "save_use").onPress();
+                }
+                if (menuTicks == 70) {
+                    check(mc.screen instanceof CatSkinScreen && CatSkins.selected().hash().equals(testSkin.hash()),
+                            "Save and Use selects the imported skin in the main menu");
+                    check(new io.github.nekogenix.client.skin.SkinLibrary(io.github.nekogenix.config.ModFiles.directory()
+                            .resolve("cat_skins/library")).selected().hash().equals(testSkin.hash()), "The menu selection persists");
+                    CatSkins.remove(testSkin);
+                }
+                if (menuTicks == 90) {
+                    check(CatSkin.VARIANTS.contains(CatSkins.selected().variant()), "Removing the selected skin restores a vanilla coat");
+                    Files.delete(imported);
+                    Nekogenix.LOGGER.info("Nekogenix skins smoke passed: custom texture draft naming UV export cancellation persistence preview deletion and menu selection");
                     mc.stop();
                 }
                 return;
             }
-            if (mc.player == null) return;
-            int age = mc.player.tickCount;
+            if (mc.player == null || mc.player.tickCount < 40) return;
+            int age = 40 + screenTicks++;
             if (age == 40) mc.setScreen(new SkinCustomizationScreen(null, mc.options));
             if (age == 50) {
                 var vanillaDone = find(mc.screen, net.minecraft.network.chat.CommonComponents.GUI_DONE);
@@ -113,8 +130,7 @@ public final class CatSkinSmokeTest {
                 var restored = new io.github.nekogenix.client.skin.SkinLibrary(io.github.nekogenix.config.ModFiles.directory().resolve("cat_skins/library"));
                 check(restored.entries().stream().anyMatch(e -> e.name().equals("Midnight Mint") && e.skin().hash().equals(testSkin.hash())), "The custom texture and its name are persisted");
                 capture = "cat-skins-custom-library.png";
-                check(!CatSkins.licensed(), "The development client has no verified account"); CatSkins.apply(testSkin);
-                check(!CatSkins.selected().hash().equals(testSkin.hash()), "Applying cannot skip the account check");
+                check(!CatSkins.selected().hash().equals(testSkin.hash()), "Save alone keeps the previous selection");
             }
             if (age == 170) {
                 var edit = name(mc.screen); mc.screen.mouseClicked(edit.getX() + 1, edit.getY() + 1, 0);
@@ -130,7 +146,11 @@ public final class CatSkinSmokeTest {
             }
             if (age == 185) {
                 mc.screen.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_U, 0, 0);
-                check(!CatSkins.selected().hash().equals(testSkin.hash()), "Card actions preserve account verification");
+            }
+            if (age == 192) {
+                check(CatSkins.selected().hash().equals(testSkin.hash()), "The card action selects the custom skin");
+                check(Content.id("cat_skin/" + testSkin.hash()).equals(CatSkins.texture(mc.player.getUUID(), null)),
+                        "The local cat and neko ears use the selected texture");
                 mc.screen.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_DELETE, 0, 0);
                 check(mc.screen instanceof net.minecraft.client.gui.screens.ConfirmScreen, "Deleting a custom skin requires confirmation");
                 find(mc.screen, net.minecraft.network.chat.CommonComponents.GUI_NO).onPress();
@@ -145,7 +165,7 @@ public final class CatSkinSmokeTest {
                 check(!name(mc.screen).visible, "After deletion the vanilla name is read only again");
                 new CatSkin("custom", Files.readAllBytes(template)).validated();
                 Files.copy(template, mc.gameDirectory.toPath().resolve("screenshots/cat-skin-template.png"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                Files.delete(imported); Files.delete(rejected); Files.delete(template);
+                Files.delete(rejected); Files.delete(template);
                 mc.options.guiScale().set(2); mc.resizeDisplay();
                 nameplates = new CatNameplatePreview(); mc.setScreen(nameplates);
             }
@@ -153,6 +173,7 @@ public final class CatSkinSmokeTest {
             if (age == 235) capture = "cat-player-nameplates.png";
             if (age == 240) {
                 nameplates.verify();
+                mc.level.disconnect();
                 mc.disconnect(new net.minecraft.client.gui.screens.TitleScreen()); mc.options.guiScale().set(2); mc.resizeDisplay();
                 mc.setScreen(new NewCatSkinScreen(new CatSkinScreen(new net.minecraft.client.gui.screens.TitleScreen()))); menuTicks = 0;
             }
